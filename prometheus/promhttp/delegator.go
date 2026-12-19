@@ -109,10 +109,11 @@ func (d hijackerDelegator) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func (d readerFromDelegator) ReadFrom(re io.Reader) (int64, error) {
-	// If applicable, call WriteHeader here so that observeWriteHeader is
-	// handled appropriately.
 	if !d.wroteHeader {
-		d.WriteHeader(http.StatusOK)
+		// Route the copy through Write so that an empty source does not commit
+		// a status and the observer runs at the first write, not after the copy.
+		// Use the base delegator, which does not implement io.ReaderFrom.
+		return io.Copy(d.responseWriterDelegator, re)
 	}
 	n, err := d.ResponseWriter.(io.ReaderFrom).ReadFrom(re)
 	d.written += n
