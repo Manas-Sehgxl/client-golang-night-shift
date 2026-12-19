@@ -109,14 +109,41 @@ func (d hijackerDelegator) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func (d readerFromDelegator) ReadFrom(re io.Reader) (int64, error) {
-	// If applicable, call WriteHeader here so that observeWriteHeader is
-	// handled appropriately.
+	var prefixWritten int64
 	if !d.wroteHeader {
-		d.WriteHeader(http.StatusOK)
+		// Write the first available bytes through the delegator so an empty copy
+		// leaves the status unset and the observer runs at the first body write.
+		// Allow up to 512 bytes for HTTP content-type sniffing.
+		var buf [512]byte
+		for {
+			n, readErr := re.Read(buf[:])
+			if n > 0 {
+				nw, writeErr := d.Write(buf[:n])
+				prefixWritten = int64(nw)
+				if writeErr != nil {
+					return prefixWritten, writeErr
+				}
+				if nw != n {
+					return prefixWritten, io.ErrShortWrite
+				}
+			}
+			if readErr == io.EOF {
+				return prefixWritten, nil
+			}
+			if readErr != nil {
+				return prefixWritten, readErr
+			}
+			if n > 0 {
+				break
+			}
+		}
 	}
+
+	// Pass the original reader through so the underlying writer can still use
+	// its optimized copy path for the remainder.
 	n, err := d.ResponseWriter.(io.ReaderFrom).ReadFrom(re)
 	d.written += n
-	return n, err
+	return prefixWritten + n, err
 }
 
 func (d pusherDelegator) Push(target string, opts *http.PushOptions) error {
