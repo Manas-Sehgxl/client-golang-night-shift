@@ -1127,8 +1127,9 @@ func (h *apiClientImpl) Do(ctx context.Context, req *http.Request, into any) (*h
 			_ = gojson.Unmarshal(body, &result)
 		}
 		return resp, result.Warnings, result.Infos, &Error{
-			Type: ErrBadResponse,
-			Msg:  jsonErr.Error(),
+			Type:   ErrBadResponse,
+			Msg:    jsonErr.Error(),
+			Detail: string(body),
 		}
 	}
 
