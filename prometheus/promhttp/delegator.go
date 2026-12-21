@@ -109,14 +109,20 @@ func (d hijackerDelegator) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func (d readerFromDelegator) ReadFrom(re io.Reader) (int64, error) {
-	// If applicable, call WriteHeader here so that observeWriteHeader is
-	// handled appropriately.
+	var written int64
 	if !d.wroteHeader {
-		d.WriteHeader(http.StatusOK)
+		// Copy through Write first so an empty or failed read does not commit a status.
+		// Leave enough bytes for net/http to sniff the content type before the fast path.
+		prefix := &io.LimitedReader{R: re, N: 512}
+		n, err := io.Copy(d.responseWriterDelegator, prefix)
+		if err != nil || prefix.N > 0 {
+			return n, err
+		}
+		written = n
 	}
 	n, err := d.ResponseWriter.(io.ReaderFrom).ReadFrom(re)
 	d.written += n
-	return n, err
+	return written + n, err
 }
 
 func (d pusherDelegator) Push(target string, opts *http.PushOptions) error {
